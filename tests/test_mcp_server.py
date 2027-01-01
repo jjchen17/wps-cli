@@ -202,3 +202,47 @@ def _create_mock_server(monkeypatch):  # type: ignore[no-untyped-def]
     # 替换后端为模拟后端
     server._manager.backend = MockMcpBackend()
     return server
+
+
+class TestStdioUtf8Encoding:
+    """回归测试: Windows 下 sys.stdin/sys.stdout 默认 GBK 编码时仍按 UTF-8 读写 MCP 消息 (#11)"""
+
+    def test_run_reconfigures_gbk_stdio_to_utf8(self, monkeypatch):
+        import io
+        import json
+        import sys
+        from unittest.mock import MagicMock
+
+        from wps_cli.mcp.server import WpsMcpServer
+
+        server = WpsMcpServer()
+        received = []
+
+        def fake_handle(request):
+            received.append(request)
+            return server._make_response(request["id"], {"title": request["params"]["arguments"]["title"]})
+
+        monkeypatch.setattr(server, "_handle_request", fake_handle)
+        monkeypatch.setattr(server, "_cleanup", MagicMock())
+
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "calc_chart_create", "arguments": {"title": "MCP测试图表"}},
+        }
+        raw_in = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        fake_stdin = io.TextIOWrapper(io.BytesIO(raw_in), encoding="gbk")
+        out_buf = io.BytesIO()
+        fake_stdout = io.TextIOWrapper(out_buf, encoding="gbk")
+
+        monkeypatch.setattr(sys, "stdin", fake_stdin)
+        monkeypatch.setattr(sys, "stdout", fake_stdout)
+
+        server.run()
+
+        assert len(received) == 1
+        assert received[0]["params"]["arguments"]["title"] == "MCP测试图表"
+        fake_stdout.flush()
+        out_line = out_buf.getvalue().decode("utf-8").strip()
+        assert json.loads(out_line)["result"]["title"] == "MCP测试图表"

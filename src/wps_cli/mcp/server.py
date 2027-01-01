@@ -879,6 +879,10 @@ class WpsMcpServer:
 
         每一行是一个完整的 JSON-RPC 请求/通知。
         """
+        if hasattr(sys.stdin, "reconfigure"):
+            sys.stdin.reconfigure(encoding="utf-8")
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
         try:
             for line in sys.stdin:
                 line = line.strip()
